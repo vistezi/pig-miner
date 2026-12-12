@@ -173,6 +173,7 @@ const PICKS = [
 /* ====================== СОСТОЯНИЕ ====================== */
 const SAVE_KEY = 'pig_miner_save_v1';
 let world, seen, inv, pickLvl, best, pig;
+let stats={mined:0,booms:0}, order=null, ordersDone=0;
 let questIdx=0, chestsOpened=0, recipeDyn=false, tnt=[], camXg=0, camYg=0;
 const NPC_X=(W>>1)-4;
 const dig = {x:-1,y:-1,p:0};
@@ -207,7 +208,7 @@ function genWorld(){
   addChests(rnd,false);
   lavInit();
   inv = {stone:0,coal:0,iron:0,gold:0,diamond:0,netherite:0,dynamite:0};
-  pickLvl = 0; best = 0; questIdx=0; chestsOpened=0; recipeDyn=false; tnt=[];
+  pickLvl = 0; best = 0; questIdx=0; chestsOpened=0; recipeDyn=false; tnt=[]; stats={mined:0,booms:0}; order=null; ordersDone=0;
   pig = {x:(W>>1), y:3, px:(W>>1), py:3, fx:0, fy:1, mt:1, swing:0, digging:false, hp:100, hurtT:0, burn:0};
   reveal(pig.x,pig.y);
 }
@@ -215,7 +216,7 @@ function genWorld(){
 function save(){
   try{
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      v:6,quest:questIdx,chests:chestsOpened,recipe:recipeDyn,lav:Array.from(lav).map((v,i)=>world[i]===LAVA?Math.max(1,Math.min(9,Math.round(v*9))):0).join(''),inv,pickLvl,best,px:pig.x,py:pig.y,
+      v:6,quest:questIdx,stats,order,orders:ordersDone,chests:chestsOpened,recipe:recipeDyn,lav:Array.from(lav).map((v,i)=>world[i]===LAVA?Math.max(1,Math.min(9,Math.round(v*9))):0).join(''),inv,pickLvl,best,px:pig.x,py:pig.y,
       world:Array.from(world).map(v=>v.toString(36)).join(''), seen:Array.from(seen).join('')
     }));
   }catch(e){}
@@ -228,6 +229,7 @@ function load(){
     seen=Uint8Array.from(s.seen.split('').map(Number));
     inv=Object.assign({stone:0,coal:0,iron:0,gold:0,diamond:0,netherite:0,dynamite:0},s.inv);
     questIdx=s.quest|0; chestsOpened=s.chests|0; recipeDyn=!!s.recipe; tnt=[];
+    stats=Object.assign({mined:0,booms:0},s.stats); order=s.order||null; ordersDone=s.orders|0;
     pickLvl=s.pickLvl|0; best=s.best|0;
     pig={x:s.px,y:s.py,px:s.px,py:s.py,fx:0,fy:1,mt:1,swing:0,digging:false,hp:100,hurtT:0,burn:0};
     reveal(pig.x,pig.y);
@@ -705,23 +707,58 @@ function renderExchange(list){
   list.querySelectorAll('[data-ta]').forEach(b=>b.onclick=()=>doTrade(+b.dataset.ta,true));
 }
 const QUESTS=[
+ {t:'Сломай 25 блоков', mined:25, reward:{stone:10,coal:3}},
  {t:'Принеси камень для динамита', give:{stone:15}, reward:{dynamite:2}, recipe:true},
+ {t:'Взорви 2 динамита', booms:2, reward:{dynamite:2,coal:5}},
  {t:'Нужен уголь для печи', give:{coal:10}, reward:{dynamite:3}},
+ {t:'Обзаведись каменной киркой', pick:1, reward:{coal:5,iron:3}},
  {t:'Спустись на 20 м', depth:20, reward:{iron:5,dynamite:3}},
+ {t:'Найди первый сундук', chests:1, reward:{iron:6}},
  {t:'Железо для кирок', give:{iron:12}, reward:{gold:3}},
+ {t:'Сломай 250 блоков', mined:250, reward:{iron:8,dynamite:4}},
  {t:'Найди 3 сундука', chests:3, reward:{dynamite:5,diamond:1}},
+ {t:'Спустись на 50 м, туда, где лава', depth:50, reward:{gold:6,dynamite:3}},
  {t:'Золото для украшений', give:{gold:10}, reward:{diamond:3,dynamite:4}},
+ {t:'Взорви 15 динамитов', booms:15, reward:{gold:8,diamond:2}},
  {t:'Спустись на 100 м', depth:100, reward:{diamond:4,dynamite:5}},
  {t:'Алмазы для короны', give:{diamond:8}, reward:{netherite:2}},
  {t:'Найди 8 сундуков', chests:8, reward:{netherite:3,dynamite:8}},
+ {t:'Сломай 1000 блоков', mined:1000, reward:{diamond:8,dynamite:10}},
+ {t:'Спустись на 180 м, в пекло', depth:180, reward:{netherite:4}},
+ {t:'Добудь незеритовую кирку', pick:5, reward:{dynamite:15,diamond:10}},
  {t:'Докопай до самого дна', depth:H-5, reward:{netherite:5,gold:20}},
 ];
 const DYN_COST={coal:2,stone:3};
 let tradeTab='q';
+function questCount(q){ // [сделано, нужно, подпись] для счётных заданий
+  if(q.depth)return [best,q.depth,'Глубина, м'];
+  if(q.chests)return [chestsOpened,q.chests,'Сундуки'];
+  if(q.mined)return [stats.mined,q.mined,'Блоки'];
+  if(q.booms)return [stats.booms,q.booms,'Взрывы'];
+  return [pickLvl>=q.pick?1:0,1,PICKS[q.pick].n+' кирка'];
+}
 function questDone(q){
   if(q.give)return Object.entries(q.give).every(([k,v])=>inv[k]>=v);
-  if(q.depth)return best>=q.depth;
-  return chestsOpened>=q.chests;
+  const [have,need]=questCount(q); return have>=need;
+}
+const itemChip=(k,txt,cls)=>`<div class="cs ${cls}"><img src="${ITEMS[k].icon}" alt="">${txt}</div>`;
+function questCard(q,title,btnId){
+  const ok=questDone(q);
+  let req;
+  if(q.give)req=Object.entries(q.give).map(([k,v])=>itemChip(k,Math.min(inv[k],v)+'/'+v,inv[k]>=v?'ok':'no')).join('');
+  else{const [have,need,label]=questCount(q);req=`<div class="cs ${ok?'ok':'no'}">${label} ${Math.min(have,need)}/${need}</div>`}
+  const rew=Object.entries(q.reward).map(([k,v])=>itemChip(k,'+'+v,'ok')).join('')+(q.recipe?'<div class="cs ok">Рецепт динамита</div>':'');
+  return `<div class="secT">${title}</div>
+    <div class="trade"><div style="flex:1"><div class="nm">${q.t}</div><div class="sp"><span>Нужно</span></div><div class="costs">${req}</div>
+    <div class="sp" style="margin-top:6px"><span>Награда</span></div><div class="costs">${rew}</div></div>
+    <button class="btn buy" id="${btnId}" ${ok?'':'disabled'}>${q.give?'Сдать':'Забрать'}</button></div>`;
+}
+// повторяемые заказы: не кончаются, растут вместе с киркой
+function newOrder(){
+  const pool=[['stone',30,'coal',8],['coal',12,'iron',5],['iron',10,'gold',3],['gold',8,'diamond',2],['diamond',6,'netherite',2]]
+    .slice(0,Math.max(2,pickLvl+1));
+  const [from,n,to,m]=pool[(Math.random()*pool.length)|0];
+  return {t:'Заказ: '+ITEMS[from].n.toLowerCase()+' для лавки', give:{[from]:n}, reward:{[to]:m,dynamite:2}};
 }
 function renderTrade(){
   document.querySelectorAll('#tradeTabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tradeTab));
@@ -732,26 +769,29 @@ function renderTrade(){
   else renderQuests(list);
 }
 function renderQuests(list){
-  $('tradeNote').textContent='Выполняй задания Бура: за них дают динамит, руду и рецепты.';
-  if(questIdx>=QUESTS.length){list.innerHTML='<div class="trade">Заданий больше нет. Ты легенда шахты!</div>';return}
-  const q=QUESTS[questIdx], ok=questDone(q);
-  let req;
-  if(q.give)req=Object.entries(q.give).map(([k,v])=>`<div class="cs ${inv[k]>=v?'ok':'no'}"><img src="${ITEMS[k].icon}" alt="">${Math.min(inv[k],v)}/${v}</div>`).join('');
-  else if(q.depth)req=`<div class="cs ${ok?'ok':'no'}">Глубина ${Math.min(best,q.depth)}/${q.depth} м</div>`;
-  else req=`<div class="cs ${ok?'ok':'no'}">Сундуки ${Math.min(chestsOpened,q.chests)}/${q.chests}</div>`;
-  const rew=Object.entries(q.reward).map(([k,v])=>`<div class="cs ok"><img src="${ITEMS[k].icon}" alt="">+${v}</div>`).join('')+(q.recipe?'<div class="cs ok">Рецепт динамита</div>':'');
-  list.innerHTML=`<div class="secT">Задание ${questIdx+1} из ${QUESTS.length}</div>
-    <div class="trade"><div style="flex:1"><div class="nm">${q.t}</div><div class="sp"><span>Нужно</span></div><div class="costs">${req}</div>
-    <div class="sp" style="margin-top:6px"><span>Награда</span></div><div class="costs">${rew}</div></div>
-    <button class="btn buy" id="qDone" ${ok?'':'disabled'}>${q.give?'Сдать':'Забрать'}</button></div>`;
-  $('qDone').onclick=finishQuest;
+  $('tradeNote').textContent='Выполняй задания Бура. Заказы внизу можно брать бесконечно.';
+  if(!order){order=newOrder();save()}
+  const q=QUESTS[questIdx];
+  list.innerHTML=(q?questCard(q,`Задание ${questIdx+1} из ${QUESTS.length}`,'qDone')
+    :'<div class="trade">Все задания выполнены. Ты легенда шахты!</div>')
+    +questCard(order,`Заказ (выполнено: ${ordersDone})`,'oDone');
+  if(q)$('qDone').onclick=finishQuest;
+  $('oDone').onclick=finishOrder;
+}
+function payQuest(q){
+  if(q.give)for(const [k,v] of Object.entries(q.give))inv[k]-=v;
+  for(const [k,v] of Object.entries(q.reward))inv[k]+=v;
+  sfx.buy();
 }
 function finishQuest(){
   const q=QUESTS[questIdx]; if(!q||!questDone(q)){sfx.no();return}
-  if(q.give)for(const [k,v] of Object.entries(q.give))inv[k]-=v;
-  for(const [k,v] of Object.entries(q.reward))inv[k]+=v;
-  if(q.recipe)recipeDyn=true;
-  questIdx++; sfx.buy(); toast('Задание выполнено!'+(q.recipe?' Бур научил делать динамит.':''));
+  payQuest(q); if(q.recipe)recipeDyn=true;
+  questIdx++; toast('Задание выполнено!'+(q.recipe?' Бур научил делать динамит.':''));
+  updateHud(); renderTrade(); save();
+}
+function finishOrder(){
+  if(!order||!questDone(order)){sfx.no();return}
+  payQuest(order); ordersDone++; order=newOrder(); toast('Заказ сдан!');
   updateHud(); renderTrade(); save();
 }
 function renderWork(list){
@@ -794,6 +834,7 @@ function placeDynamite(){
   if(!adm.infTnt)inv.dynamite--; tnt.push({x:px,y:py,fy:py,vy:0,t:2.0}); sfx.tick(); updateHud();
 }
 function explode(d){
+  stats.booms++;
   d.t=-1; d.y=Math.min(H-2,Math.round(d.fy)); const R=2.4, got={};
   // урон как в Майнкрафте: падает с расстоянием, блоки между взрывом и свином его гасят
   const dist=Math.hypot(pig.px-d.x,pig.py-d.y); let dmg=0;
@@ -805,7 +846,7 @@ function explode(d){
   for(let y=Math.floor(d.y-R);y<=Math.ceil(d.y+R);y++)for(let x=Math.floor(d.x-R);x<=Math.ceil(d.x+R);x++){
     if(x<0||x>=W||y<0||y>=H||(x-d.x)**2+(y-d.y)**2>R*R)continue;
     const t=world[y*W+x]; if(t===AIR||t===LAVA||t===BEDROCK)continue;
-    world[y*W+x]=AIR; spawnParticles(x,y,tileCol(t),3);
+    world[y*W+x]=AIR; stats.mined++; spawnParticles(x,y,tileCol(t),3);
     const b=BLOCKS[t];
     if(t===CHEST)openChest(x,y);
     else if(b.drop&&Math.random()<0.7){inv[b.drop]++;got[b.drop]=(got[b.drop]||0)+1}
@@ -908,7 +949,7 @@ function update(dt){
           dig.p+=pk.power*dt*adm.dig; pig.digging=true;
           if(performance.now()-lastTick>130){sfx.tick();lastTick=performance.now()}
           if(dig.p>=b.hp){
-            world[ty*W+tx]=AIR; dig.x=-1;dig.p=0;
+            world[ty*W+tx]=AIR; dig.x=-1;dig.p=0; stats.mined++;
             spawnParticles(tx,ty,tileCol(t),10);
             if(b.drop){inv[b.drop]++;floatText(tx,ty,'+1 '+ITEMS[b.drop].n,ITEMS[b.drop].col);sfx.ore();updateHud()}
             else if(t===CHEST)openChest(tx,ty);
