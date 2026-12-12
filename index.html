@@ -241,7 +241,7 @@ function genWorld(){
 function save(){
   try{
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      v:7,fin:finaleSeen,reb:rebirths,sec:Math.round(playSec),deaths,quest:questIdx,stats,order,orders:ordersDone,chests:chestsOpened,recipe:recipeDyn,lav:Array.from(lav).map((v,i)=>world[i]===LAVA?Math.max(1,Math.min(9,Math.round(v*9))):0).join(''),inv,pickLvl,best,px:pig.x,py:pig.y,
+      v:8,fin:finaleSeen,reb:rebirths,sec:Math.round(playSec),deaths,quest:questIdx,stats,order,orders:ordersDone,chests:chestsOpened,recipe:recipeDyn,lav:Array.from(lav).map((v,i)=>world[i]===LAVA?Math.max(1,Math.min(9,Math.round(v*9))):0).join(''),inv,pickLvl,best,px:pig.x,py:pig.y,
       world:Array.from(world).map(v=>v.toString(36)).join(''), seen:Array.from(seen).join('')
     }));
   }catch(e){}
@@ -262,7 +262,7 @@ function load(){
     if(!(s.v>=4)) addChests(mulberry((Date.now()+7)&0x7fffffff),true);
     if(!(s.v>=5)) for(let i=0;i<53*W;i++) if(world[i]===LAVA) world[i]=STONE;
     if(!(s.v>=6)){const r6=mulberry(4242); for(let i=0;i<W*H;i++) if(world[i]===LAVA&&r6()>0.2) world[i]=STONE;} // старые миры: лавы было слишком много
-    if(!(s.v>=7)) carveFinale();
+    if(!(s.v>=8)){ addLava(mulberry(Date.now()&0x7fffffff),true); carveFinale(); }
     finaleSeen=!!s.fin; rebirths=s.reb|0; playSec=+s.sec||0; deaths=s.deaths|0;
     lavInit(s.v>=3?s.lav:null);
     return true;
@@ -279,10 +279,10 @@ function addChests(rnd,avoidSeen){
   }
 }
 function addLava(rnd,avoidSeen){
-  const LAVA_MIN=53, n=Math.floor((H-LAVA_MIN)*W/330); // лава только глубже 50 м
+  const LAVA_MIN=53, n=Math.floor((H-LAVA_MIN)*W/90); // лава только глубже 50 м
   for(let k=0;k<n;k++){
-    let x=1+((rnd()*(W-2))|0), y=LAVA_MIN+((Math.pow(rnd(),0.6)*(H-LAVA_MIN-6))|0);
-    const size=2+((rnd()*5)|0);
+    let x=1+((rnd()*(W-2))|0), y=LAVA_MIN+((rnd()*(H-LAVA_MIN-6))|0);
+    const size=3+((rnd()*7)|0);
     for(let i=0;i<size;i++){
       if(x>0&&x<W-1&&y>=LAVA_MIN&&y<H-1&&!(avoidSeen&&seen[y*W+x])){
         const t=world[y*W+x]; if(t!==BEDROCK&&t!==GRASS)world[y*W+x]=LAVA;
