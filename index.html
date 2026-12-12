@@ -194,7 +194,7 @@ let stats={mined:0,booms:0}, order=null, ordersDone=0;
 let questIdx=0, chestsOpened=0, recipeDyn=false, tnt=[], camXg=0, camYg=0;
 const NPC_X=(W>>1)-4;
 const ROOM_H=8, ROOM_X0=(W>>1)-6, ROOM_X1=ROOM_X0+11, ROOM_TOP=H-1-ROOM_H; // комната с кормушкой на дне
-let finaleSeen=false, finalOpen=false, finT=-1, rebirths=0, playSec=0, deaths=0;
+let notesRead=0, finaleSeen=false, finalOpen=false, finT=-1, rebirths=0, playSec=0, deaths=0;
 function carveFinale(){
   for(let y=H-16;y<H-1;y++)for(let x=0;x<W;x++)if(world[y*W+x]===LAVA)world[y*W+x]=STONE;
   for(let y=ROOM_TOP;y<H-1;y++)for(let x=ROOM_X0;x<=ROOM_X1;x++)world[y*W+x]=AIR;
@@ -231,7 +231,7 @@ function genWorld(){
   addChests(rnd,false);
   carveFinale();
   lavInit();
-  finaleSeen=false; finT=-1; playSec=0; deaths=0;
+  finaleSeen=false; finT=-1; playSec=0; deaths=0; notesRead=0;
   inv = {stone:0,coal:0,iron:0,gold:0,diamond:0,netherite:0,dynamite:0};
   pickLvl = 0; best = 0; questIdx=0; chestsOpened=0; recipeDyn=false; tnt=[]; stats={mined:0,booms:0}; order=null; ordersDone=0;
   pig = {x:(W>>1), y:3, px:(W>>1), py:3, fx:0, fy:1, mt:1, swing:0, digging:false, hp:100, hurtT:0, burn:0};
@@ -241,7 +241,7 @@ function genWorld(){
 function save(){
   try{
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      v:8,fin:finaleSeen,reb:rebirths,sec:Math.round(playSec),deaths,quest:questIdx,stats,order,orders:ordersDone,chests:chestsOpened,recipe:recipeDyn,lav:Array.from(lav).map((v,i)=>world[i]===LAVA?Math.max(1,Math.min(9,Math.round(v*9))):0).join(''),inv,pickLvl,best,px:pig.x,py:pig.y,
+      v:8,fin:finaleSeen,notes:notesRead,reb:rebirths,sec:Math.round(playSec),deaths,quest:questIdx,stats,order,orders:ordersDone,chests:chestsOpened,recipe:recipeDyn,lav:Array.from(lav).map((v,i)=>world[i]===LAVA?Math.max(1,Math.min(9,Math.round(v*9))):0).join(''),inv,pickLvl,best,px:pig.x,py:pig.y,
       world:Array.from(world).map(v=>v.toString(36)).join(''), seen:Array.from(seen).join('')
     }));
   }catch(e){}
@@ -263,7 +263,7 @@ function load(){
     if(!(s.v>=5)) for(let i=0;i<53*W;i++) if(world[i]===LAVA) world[i]=STONE;
     if(!(s.v>=6)){const r6=mulberry(4242); for(let i=0;i<W*H;i++) if(world[i]===LAVA&&r6()>0.2) world[i]=STONE;} // старые миры: лавы было слишком много
     if(!(s.v>=8)){ addLava(mulberry(Date.now()&0x7fffffff),true); carveFinale(); }
-    finaleSeen=!!s.fin; rebirths=s.reb|0; playSec=+s.sec||0; deaths=s.deaths|0;
+    finaleSeen=!!s.fin; notesRead=s.notes|0; rebirths=s.reb|0; playSec=+s.sec||0; deaths=s.deaths|0;
     lavInit(s.v>=3?s.lav:null);
     return true;
   }catch(e){return false}
@@ -642,7 +642,7 @@ const KEYMAP={ArrowUp:'u',KeyW:'u',ArrowDown:'d',KeyS:'d',ArrowLeft:'l',KeyA:'l'
 function press(d){const i=held.indexOf(d);if(i>=0)held.splice(i,1);held.push(d);audio()}
 function release(d){const i=held.indexOf(d);if(i>=0)held.splice(i,1)}
 addEventListener('keydown',e=>{
-  if(finalOpen){if(e.code==='Enter'||e.code==='Space'){e.preventDefault();if(!e.repeat){const b=document.querySelector('#finBtns button');if(b&&finPage<FIN_LINES.length-1)b.click()}}return}
+  if(finalOpen){if(e.code==='Enter'||e.code==='Space'){e.preventDefault();if(!e.repeat){const bs=document.querySelectorAll('#finBtns button');if(bs.length===1)bs[0].click()}}return}
   if(shopOpen){ if(e.code==='Escape'||e.code==='KeyB')toggleShop(false); return; }
   if(tradeOpen){ if(e.code==='Escape'||e.code==='KeyT')toggleTrade(false); return; }
   if(e.code==='KeyB'){toggleShop(true);return}
@@ -1009,6 +1009,7 @@ function update(dt){
   }
   // финал
   if(!modalOpen())playSec+=dt;
+  if(!modalOpen()&&pig.mt>=1&&notesRead<NOTES.length&&pig.y-3>=NOTES[notesRead][0]) showNote();
   if(!finaleSeen&&pig.y>=ROOM_TOP&&pig.x>=ROOM_X0&&pig.x<=ROOM_X1){
     if(finT<0){finT=1.6;for(let y=ROOM_TOP-1;y<H;y++)for(let x=ROOM_X0-1;x<=ROOM_X1+1;x++)seen[y*W+x]=1;toast('Что это?.. Кто-то храпит.')}
     else if((finT-=dt)<=0&&!modalOpen()){finT=-1;startFinale()}
@@ -1230,12 +1231,37 @@ function drawBigPig(now){
 }
 const FIN_LINES=[
   ['???','Хр-р-р... хр-р... Хрю?'],
-  ['Большой свин','О. Свеженький. Тоже копал, чтобы узнать, что там ждёт внизу?'],
-  ['Большой свин','Ну вот оно. Кормушка. Золотая. Бездонная.'],
-  ['Большой свин','Я дошёл сюда тридцать лет назад. Лёг отдохнуть на минутку... и с тех пор не вставал.'],
-  ['Большой свин','Бур думает, что тут клад. Не говори ему. Придёт, всё сожрёт.'],
-  ['Большой свин','Подвинуться? Места хватит на двоих.'],
+  ['Большой свин','О, свежий копатель. Записки по пути читал? Это я их писал.'],
+  ['Большой свин','Я был как ты. Копал и копал, чтобы узнать, что там внизу.'],
+  ['Большой свин','Вот что там: золотая кормушка. Еда не кончается, и копать больше незачем.'],
+  ['Большой свин','Я лёг на минутку... и лежу тридцать лет. Каска выцвела, копать разучился.'],
+  ['Большой свин','Ляжешь рядом — будешь всегда сытым, как я. Уйдёшь — останешься копателем. Выбирай.'],
 ];
+// записки большого свина: [глубина, текст]
+const NOTES=[
+  [50,'День 3.\nКопаю. Бур говорит, внизу клад. А мне кажется, там что-то получше клада.'],
+  [100,'День 40.\nАлмазы складывать некуда. Но мне всё равно: снизу пахнет кукурузой. Откуда тут кукуруза?'],
+  [180,'День 200.\nЯ понял. Там кормушка. Огромная. Жарко, каска выцвела, но осталось немножко.'],
+  [250,'День 365.\nНашёл! Прилягу на минутку, потом допишу.\n\nЕсли читаешь это, не ложись. Хотя... тут так хорошо.'],
+];
+let noteImg=null;
+function makeNoteImg(){
+  const c=document.createElement('canvas');c.width=c.height=32;const g=c.getContext('2d'), box=(x,y,w,h,col)=>{g.fillStyle=col;g.fillRect(x,y,w,h)};
+  box(5,2,22,28,'#5a3f25');box(6,3,20,26,'#f2e2b8');box(21,3,5,5,'#c9b080');
+  [8,11,14,17,20].forEach((y,i)=>box(9,y,i%2?11:14,1,'#8a6a40'));
+  box(17,22,7,5,'#f08aa3');box(19,23,1,2,'#8a3550');box(21,23,1,2,'#8a3550');   // печать-пятачок
+  return c.toDataURL();
+}
+function showNote(){
+  const [depth,text]=NOTES[notesRead]; notesRead++;
+  finalOpen=true;held.length=0;finPage=0;
+  if(!noteImg)noteImg=makeNoteImg();
+  $('finImg').src=noteImg;$('final').classList.add('on');
+  $('finName').textContent=`Записка на ${depth} м (${notesRead} из ${NOTES.length})`;
+  $('finText').textContent=text;
+  finButtons([['Копать дальше',()=>closeFinale()]]);
+  sfx.ore();save();
+}
 let finPage=0;
 function finButtons(list){
   const box=$('finBtns');box.innerHTML='';
@@ -1244,12 +1270,12 @@ function finButtons(list){
 function showLine(){
   const [name,text]=FIN_LINES[finPage];$('finName').textContent=name;$('finText').textContent=text;
   if(finPage<FIN_LINES.length-1)finButtons([['Дальше',()=>{finPage++;sfx.oink();showLine()}]]);
-  else finButtons([['Лечь в кормушку',showEnding,'buy'],['Нет, я ещё покопаю',()=>closeFinale('Свин решил, что отдыхать рано.')]]);
+  else finButtons([['Лечь в кормушку',showEnding,'buy'],['Нет, я копатель!',()=>closeFinale('Свин ушёл копать. Кормушка подождёт.')]]);
 }
 function showEnding(){
   const m=Math.floor(playSec/60);
   $('finName').textContent='КОНЕЦ. Свин нашёл кормушку!';
-  $('finText').textContent=`Он лёг рядом, закрыл глаза и впервые за долгое время никуда не копал.\n\nВремя в шахте: ${m} мин\nСломано блоков: ${stats.mined}\nВзрывов: ${stats.booms}\nСундуков: ${chestsOpened}\nСгорел или взорвался: ${deaths} раз`;
+  $('finText').textContent=`Свин лёг в кормушку: тепло, сытно, копать не надо. Когда-нибудь сюда докопается новый свин, а наш скажет ему: «Я был как ты».\n\nВремя в шахте: ${m} мин\nСломано блоков: ${stats.mined}\nВзрывов: ${stats.booms}\nСундуков: ${chestsOpened}\nСгорел или взорвался: ${deaths} раз`;
   sfx.buy();
   finButtons([[`Переродиться: новая шахта, копать на ${25*(rebirths+1)}% быстрее`,rebirth,'buy'],['Остаться в этой шахте',()=>closeFinale('Храп подождёт. Шахта твоя.')]]);
 }
