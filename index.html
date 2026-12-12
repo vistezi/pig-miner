@@ -91,6 +91,14 @@
     .trade .sd{min-width:0}
   }
   #shop,#trade{z-index:10}
+  #qnote{position:fixed;left:50%;top:32%;transform:translate(-50%,-12px) scale(.9);z-index:8;display:flex;gap:12px;align-items:center;background:linear-gradient(#3a2a12,#22180a);border:3px solid #6fd66f;border-radius:14px;padding:10px 16px;box-shadow:0 0 24px rgba(111,214,111,.5);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;cursor:pointer;width:max-content;max-width:92vw}
+  #qnote.on{opacity:1;pointer-events:auto;transform:translate(-50%,0) scale(1)}
+  #qnote .ok{font-size:28px;font-weight:900;color:#6fd66f}
+  #qnote b{display:block;font-size:16px;color:#9be59b}
+  #qnote span{font-size:13px;color:#e8d9c0}
+  #tradeBtn.alert{position:relative;animation:qpulse 1s infinite}
+  #tradeBtn.alert::after{content:'!';position:absolute;right:-6px;top:-8px;width:20px;height:20px;border-radius:50%;background:#e03a2e;color:#fff;font-weight:900;font-size:13px;line-height:20px;text-align:center}
+  @keyframes qpulse{50%{filter:brightness(1.25)}}
 </style>
 </head>
 <body>
@@ -107,6 +115,7 @@
   <button class="btn" id="shopBtn">Кирки (B)</button>
 </div>
 <div id="toast"></div>
+<div id="qnote"><div class="ok">✓</div><div><b id="qnTitle"></b><span id="qnText"></span></div></div>
 <button class="btn" id="boom">Динамит</button>
 <div id="dpad">
   <button id="up">▲</button><button id="left">◀</button><button id="right">▶</button><button id="down">▼</button>
@@ -760,6 +769,24 @@ function newOrder(){
   const [from,n,to,m]=pool[(Math.random()*pool.length)|0];
   return {t:'Заказ: '+ITEMS[from].n.toLowerCase()+' для лавки', give:{[from]:n}, reward:{[to]:m,dynamite:2}};
 }
+// уведомление: условие задания или заказа выполнено, можно идти за наградой
+let toldQuest=-1, qnoteT=null, questReady=false;
+function showQuestNote(title,text){
+  $('qnTitle').textContent=title; $('qnText').textContent=text+' Забери награду у Бура.';
+  $('qnote').classList.add('on'); clearTimeout(qnoteT);
+  qnoteT=setTimeout(()=>$('qnote').classList.remove('on'),4500);
+  sfx.buy();
+}
+function checkQuests(){
+  const q=QUESTS[questIdx], qOk=!!q&&questDone(q), oOk=!!order&&questDone(order);
+  questReady=qOk||oOk;
+  $('tradeBtn').classList.toggle('alert',questReady);
+  if(modalOpen()){$('qnote').classList.remove('on');return}
+  if(qOk&&toldQuest!==questIdx){toldQuest=questIdx;showQuestNote('Задание выполнено!',q.t+'.')}
+  else if(oOk&&!order.told){order.told=true;showQuestNote('Заказ готов!',order.t+'.')}
+}
+$('qnote').onclick=()=>{$('qnote').classList.remove('on');tradeTab='q';toggleTrade(true)};
+setInterval(checkQuests,400);
 function renderTrade(){
   document.querySelectorAll('#tradeTabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tradeTab));
   $('tradeImg').src=tex.npc.toDataURL();
@@ -1145,6 +1172,7 @@ function drawNpc(now){
   ctx.font=`800 ${Math.round(TS*.26)}px system-ui,Arial`;ctx.textAlign='center';
   const label=nearNpc()?(TOUCH?'Бур: тапни!':'Бур: жми E!'):'Дядя Бур';
   ctx.lineWidth=3;ctx.strokeStyle='#000';ctx.strokeText(label,NPC_X*TS+TS/2,y-TS*.05);ctx.fillStyle='#fff';ctx.fillText(label,NPC_X*TS+TS/2,y-TS*.05);
+  if(questReady){ctx.font=`900 ${Math.round(TS*.6)}px system-ui,Arial`;const by=y-TS*.4+Math.sin(now/180)*TS*.07;ctx.strokeText('!',NPC_X*TS+TS/2,by);ctx.fillStyle='#ffd45e';ctx.fillText('!',NPC_X*TS+TS/2,by)}
 }
 function drawPig(now){
   const s=TS*1.3, bob=Math.sin(now/180)*TS*0.015+(pig.mt<1?-Math.sin(pig.mt*Math.PI)*TS*0.08:0);
