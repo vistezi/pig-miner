@@ -91,6 +91,11 @@
     .trade .sd{min-width:0}
   }
   #shop,#trade{z-index:10}
+  /* кнопка выхода всегда внизу окна, прокручивается только список */
+  #shopBox,#tradeBox{display:flex;flex-direction:column;overflow:hidden;max-height:94vh;max-height:94dvh}
+  #shopBox>*,#tradeBox>*{flex:none}
+  #shopBox>#shopList,#tradeBox>#tradeList{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:2px 2px 0}
+  #shopClose,#tradeClose{padding:14px;font-size:16px}
   #qnote{position:fixed;left:50%;top:32%;transform:translate(-50%,-12px) scale(.9);z-index:8;display:flex;gap:12px;align-items:center;background:linear-gradient(#3a2a12,#22180a);border:3px solid #6fd66f;border-radius:14px;padding:10px 16px;box-shadow:0 0 24px rgba(111,214,111,.5);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;cursor:pointer;width:max-content;max-width:92vw}
   #qnote.on{opacity:1;pointer-events:auto;transform:translate(-50%,0) scale(1)}
   #qnote .ok{font-size:28px;font-weight:900;color:#6fd66f}
