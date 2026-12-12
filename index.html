@@ -99,6 +99,13 @@
   #tradeBtn.alert{position:relative;animation:qpulse 1s infinite}
   #tradeBtn.alert::after{content:'!';position:absolute;right:-6px;top:-8px;width:20px;height:20px;border-radius:50%;background:#e03a2e;color:#fff;font-weight:900;font-size:13px;line-height:20px;text-align:center}
   @keyframes qpulse{50%{filter:brightness(1.25)}}
+  #final{position:fixed;inset:0;z-index:12;display:none;align-items:flex-end;justify-content:center;padding:14px;background:linear-gradient(transparent 40%,rgba(0,0,0,.75))}
+  #final.on{display:flex}
+  #finBox{width:min(640px,100%);max-height:92vh;overflow:auto;background:#1d140c;border:3px solid #f4d03f;border-radius:16px;padding:14px;box-shadow:0 0 30px rgba(244,208,63,.45);text-align:center}
+  #finBox img{width:192px;max-width:70%;image-rendering:pixelated}
+  #finName{color:#f4d03f;font-weight:900;font-size:18px;margin:4px 0}
+  #finText{font-size:16px;line-height:1.45;white-space:pre-line;margin-bottom:12px}
+  #finBtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 </style>
 </head>
 <body>
@@ -115,6 +122,7 @@
   <button class="btn" id="shopBtn">Кирки (B)</button>
 </div>
 <div id="toast"></div>
+<div id="final"><div id="finBox"><img id="finImg" alt=""><div id="finName"></div><div id="finText"></div><div id="finBtns"></div></div></div>
 <div id="qnote"><div class="ok">✓</div><div><b id="qnTitle"></b><span id="qnText"></span></div></div>
 <button class="btn" id="boom">Динамит</button>
 <div id="dpad">
@@ -185,6 +193,12 @@ let world, seen, inv, pickLvl, best, pig;
 let stats={mined:0,booms:0}, order=null, ordersDone=0;
 let questIdx=0, chestsOpened=0, recipeDyn=false, tnt=[], camXg=0, camYg=0;
 const NPC_X=(W>>1)-4;
+const ROOM_H=8, ROOM_X0=(W>>1)-6, ROOM_X1=ROOM_X0+11, ROOM_TOP=H-1-ROOM_H; // комната с кормушкой на дне
+let finaleSeen=false, finalOpen=false, finT=-1, rebirths=0, playSec=0, deaths=0;
+function carveFinale(){
+  for(let y=H-16;y<H-1;y++)for(let x=0;x<W;x++)if(world[y*W+x]===LAVA)world[y*W+x]=STONE;
+  for(let y=ROOM_TOP;y<H-1;y++)for(let x=ROOM_X0;x<=ROOM_X1;x++)world[y*W+x]=AIR;
+}
 const dig = {x:-1,y:-1,p:0};
 let particles = [], texts = [];
 let soundOn = localStorage.getItem('pig_sound') !== '0' && !/mute=1/.test(location.search);
@@ -215,7 +229,9 @@ function genWorld(){
   seen = new Uint8Array(W*H);
   addLava(rnd,false);
   addChests(rnd,false);
+  carveFinale();
   lavInit();
+  finaleSeen=false; finT=-1; playSec=0; deaths=0;
   inv = {stone:0,coal:0,iron:0,gold:0,diamond:0,netherite:0,dynamite:0};
   pickLvl = 0; best = 0; questIdx=0; chestsOpened=0; recipeDyn=false; tnt=[]; stats={mined:0,booms:0}; order=null; ordersDone=0;
   pig = {x:(W>>1), y:3, px:(W>>1), py:3, fx:0, fy:1, mt:1, swing:0, digging:false, hp:100, hurtT:0, burn:0};
@@ -225,7 +241,7 @@ function genWorld(){
 function save(){
   try{
     localStorage.setItem(SAVE_KEY, JSON.stringify({
-      v:6,quest:questIdx,stats,order,orders:ordersDone,chests:chestsOpened,recipe:recipeDyn,lav:Array.from(lav).map((v,i)=>world[i]===LAVA?Math.max(1,Math.min(9,Math.round(v*9))):0).join(''),inv,pickLvl,best,px:pig.x,py:pig.y,
+      v:7,fin:finaleSeen,reb:rebirths,sec:Math.round(playSec),deaths,quest:questIdx,stats,order,orders:ordersDone,chests:chestsOpened,recipe:recipeDyn,lav:Array.from(lav).map((v,i)=>world[i]===LAVA?Math.max(1,Math.min(9,Math.round(v*9))):0).join(''),inv,pickLvl,best,px:pig.x,py:pig.y,
       world:Array.from(world).map(v=>v.toString(36)).join(''), seen:Array.from(seen).join('')
     }));
   }catch(e){}
@@ -246,6 +262,8 @@ function load(){
     if(!(s.v>=4)) addChests(mulberry((Date.now()+7)&0x7fffffff),true);
     if(!(s.v>=5)) for(let i=0;i<53*W;i++) if(world[i]===LAVA) world[i]=STONE;
     if(!(s.v>=6)){const r6=mulberry(4242); for(let i=0;i<W*H;i++) if(world[i]===LAVA&&r6()>0.2) world[i]=STONE;} // старые миры: лавы было слишком много
+    if(!(s.v>=7)) carveFinale();
+    finaleSeen=!!s.fin; rebirths=s.reb|0; playSec=+s.sec||0; deaths=s.deaths|0;
     lavInit(s.v>=3?s.lav:null);
     return true;
   }catch(e){return false}
@@ -624,6 +642,7 @@ const KEYMAP={ArrowUp:'u',KeyW:'u',ArrowDown:'d',KeyS:'d',ArrowLeft:'l',KeyA:'l'
 function press(d){const i=held.indexOf(d);if(i>=0)held.splice(i,1);held.push(d);audio()}
 function release(d){const i=held.indexOf(d);if(i>=0)held.splice(i,1)}
 addEventListener('keydown',e=>{
+  if(finalOpen){if(e.code==='Enter'||e.code==='Space'){e.preventDefault();if(!e.repeat){const b=document.querySelector('#finBtns button');if(b&&finPage<FIN_LINES.length-1)b.click()}}return}
   if(shopOpen){ if(e.code==='Escape'||e.code==='KeyB')toggleShop(false); return; }
   if(tradeOpen){ if(e.code==='Escape'||e.code==='KeyT')toggleTrade(false); return; }
   if(e.code==='KeyB'){toggleShop(true);return}
@@ -687,7 +706,7 @@ function renderShop(){
 }
 let tradeOpen=false;
 const nearNpc=()=>Math.abs(pig.x-NPC_X)<=1&&pig.y<=3;
-function modalOpen(){return shopOpen||tradeOpen}
+function modalOpen(){return shopOpen||tradeOpen||finalOpen}
 const TRADES=[
   {from:'stone',fn:15,to:'coal',tn:1},{from:'coal',fn:5,to:'iron',tn:1},{from:'iron',fn:5,to:'gold',tn:1},
   {from:'gold',fn:5,to:'diamond',tn:1},{from:'diamond',fn:5,to:'netherite',tn:1},
@@ -927,6 +946,7 @@ const cv=$('c'), ctx=cv.getContext('2d');
 let TS=48, VW=0, VH=0, dpr=1;
 cv.addEventListener('pointerdown',e=>{ // тап по торговцу
   const wx=e.clientX+camXg, wy=e.clientY+camYg;
+  if(finaleSeen&&wx>ROOM_X0*TS+TS*2&&wx<ROOM_X0*TS+TS*10&&wy>(H-6)*TS&&wy<(H-1)*TS){startFinale();return}
   if(wx>NPC_X*TS-TS*.2&&wx<NPC_X*TS+TS*1.2&&wy>3*TS-TS*.4&&wy<4*TS)toggleTrade(true);
 });
 $('boom').onclick=placeDynamite;
@@ -952,7 +972,7 @@ function update(dt){
     pig.mt=Math.min(1,pig.mt+dt/0.11);
     const e=pig.mt;
     pig.px=pig.sx+(pig.x-pig.sx)*e; pig.py=pig.sy+(pig.y-pig.sy)*e;
-    if(pig.mt>=1){reveal(pig.x,pig.y);const d=Math.max(0,pig.y-3);if(d>best){best=d;if(pig.y===H-2)toast('ТЫ ДОКОПАЛ ДО САМОГО ДНА! Легенда!')}updateHud();save()}
+    if(pig.mt>=1){reveal(pig.x,pig.y);const d=Math.max(0,pig.y-3);if(d>best){best=d;}updateHud();save()}
   }
   pig.digging=false;
   const lh=lavaHold; lavaHold=0;
@@ -973,7 +993,7 @@ function update(dt){
           if(tipT<=0){toast(b.tier===99?'Это бедрок. Его не пробить!':`Нужна кирка получше! (${b.n})`);sfx.no();tipT=1.2;shake=.25}
         } else {
           if(dig.x!==tx||dig.y!==ty){dig.x=tx;dig.y=ty;dig.p=0}
-          dig.p+=pk.power*dt*adm.dig; pig.digging=true;
+          dig.p+=pk.power*dt*adm.dig*(1+0.25*rebirths); pig.digging=true;
           if(performance.now()-lastTick>130){sfx.tick();lastTick=performance.now()}
           if(dig.p>=b.hp){
             world[ty*W+tx]=AIR; dig.x=-1;dig.p=0; stats.mined++;
@@ -986,6 +1006,12 @@ function update(dt){
         }
       }
     }
+  }
+  // финал
+  if(!modalOpen())playSec+=dt;
+  if(!finaleSeen&&pig.y>=ROOM_TOP&&pig.x>=ROOM_X0&&pig.x<=ROOM_X1){
+    if(finT<0){finT=1.6;for(let y=ROOM_TOP-1;y<H;y++)for(let x=ROOM_X0-1;x<=ROOM_X1+1;x++)seen[y*W+x]=1;toast('Что это?.. Кто-то храпит.')}
+    else if((finT-=dt)<=0&&!modalOpen()){finT=-1;startFinale()}
   }
   // лава и здоровье
   flowToastT-=dt; flowT+=dt; if(flowT>0.1){flowT=0;if(!adm.noFlow)flowLava()}
@@ -1033,6 +1059,7 @@ function update(dt){
   texts=texts.filter(t=>t.life>0);
 }
 function die(){
+  deaths++;
   for(const k in inv)inv[k]=Math.floor(inv[k]*0.7);
   pig.x=pig.px=W>>1;pig.y=pig.py=3;pig.mt=1;pig.hp=100;pig.hurtT=0;pig.burn=0;held.length=0;
   sfx.die();toast('Свин сгорел в лаве! Потеряно 30% руды, ты снова на поверхности.');
@@ -1125,6 +1152,7 @@ function draw(now){
     const pulse=1+0.1*Math.sin(now/60), sz=TS*.85*pulse, flash=d.t<1.4&&Math.floor(d.t*7)%2===0;
     ctx.drawImage(flash?tex.tntFlash:tex.tnt,(d.x+.5)*TS-sz/2,(d.fy+.5)*TS-sz/2,sz,sz);
   }
+  drawBigPig(now);
   drawNpc(now);
   // свин
   drawPig(now);
@@ -1165,6 +1193,75 @@ function drawLava(x,y,px,py,d,now){
     for(let k=0;k<3;k++)ctx.fillRect(px+((off+k*TS/3)%TS),py+TS*(1-fill),TS*.12,TS*fill);
     ctx.restore();
   }
+}
+// гигантский свин в золотой кормушке, нарисован пикселями 64x40
+let bigPig=null;
+function makeBigPig(){
+  const c=document.createElement('canvas');c.width=64;c.height=40;const g=c.getContext('2d');
+  const ell=(cx,cy,rx,ry,col,yMax=99)=>{g.fillStyle=col;for(let y=Math.floor(cy-ry);y<=Math.min(yMax,cy+ry);y++)for(let x=Math.floor(cx-rx);x<=cx+rx;x++)if(((x-cx)/rx)**2+((y-cy)/ry)**2<=1)g.fillRect(x,y,1,1)};
+  const box=(x,y,w,h,col)=>{g.fillStyle=col;g.fillRect(x,y,w,h)};
+  const OUT='#5a2a35';
+  ell(40,21,21,13,OUT);ell(40,21,20,12,'#f4a6b8');ell(43,18,13,6,'#f9b5c4');
+  box(59,17,3,2,'#d9728a');box(61,15,2,3,'#d9728a');                      // хвостик
+  box(7,6,6,7,OUT);box(8,7,4,6,'#d9728a');box(27,6,6,7,OUT);box(28,7,4,6,'#d9728a'); // уши
+  ell(20,20,14,13,OUT);ell(20,20,13,12,'#f9b5c4');
+  ell(20,12,10,7,OUT,12);ell(20,12,9,6,'#3fb9c4',11);box(14,8,4,2,'#bff4f7');box(9,12,23,2,'#1f7f8a'); // старая каска
+  box(12,18,5,1,OUT);box(13,19,3,1,OUT);box(24,18,5,1,OUT);box(25,19,3,1,OUT); // закрытые глаза
+  ell(20,25,8,5,OUT);ell(20,25,7,4,'#f08aa3');box(16,24,2,3,'#8a3550');box(23,24,2,3,'#8a3550');
+  box(16,31,8,1,'#8a3550');
+  // еда на краю
+  [[5,27,'#e0503a'],[11,26,'#f2a02a'],[33,27,'#6fc04a'],[39,26,'#f2d24a'],[46,27,'#e0503a'],[53,26,'#f2a02a'],[58,27,'#6fc04a']].forEach(([x,y,col])=>{ell(x,y,3,2,OUT);ell(x,y,2,1.5,col)});
+  // кормушка
+  for(let y=28;y<40;y++){const k=(y-28)*0.55, x0=Math.round(k), x1=64-x0;box(x0,y,x1-x0,1,'#6b4f08');box(x0+1,y,x1-x0-2,1,y<31?'#fff2a8':y<36?'#f4d03f':'#c49a10')}
+  box(2,31,60,1,'#c49a10');for(let x=10;x<60;x+=12){box(x,33,2,2,'#fff2a8');box(x+1,34,1,1,'#c49a10')}
+  return c;
+}
+function drawBigPig(now){
+  if(!bigPig)bigPig=makeBigPig();
+  const w=TS*8, h=TS*5*(1+Math.sin(now/700)*0.018), x=(ROOM_X0+2)*TS, floor=(H-1)*TS;
+  if(floor-h>camYg+VH||!seen[(H-2)*W+ROOM_X0+5])return;
+  const gx=x+w/2, gy=floor-TS*1.5, gr=ctx.createRadialGradient(gx,gy,TS,gx,gy,TS*7);
+  gr.addColorStop(0,'rgba(255,215,80,.35)');gr.addColorStop(1,'rgba(255,215,80,0)');
+  ctx.fillStyle=gr;ctx.fillRect(gx-TS*7,gy-TS*5,TS*14,floor-gy+TS*5);
+  ctx.drawImage(bigPig,x,floor-h,w,h);
+  ctx.textAlign='center';ctx.fillStyle='#fff';
+  for(let i=0;i<3;i++){const k=((now/1400)+i/3)%1;ctx.globalAlpha=1-k;ctx.font=`900 ${Math.round(TS*(.3+k*.35))}px system-ui,Arial`;ctx.fillText('Z',x+TS*1+k*TS*1.2,floor-h+TS*.6-k*TS*1.8)}
+  ctx.globalAlpha=1;
+}
+const FIN_LINES=[
+  ['???','Хр-р-р... хр-р... Хрю?'],
+  ['Большой свин','О. Свеженький. Тоже копал, чтобы узнать, что там ждёт внизу?'],
+  ['Большой свин','Ну вот оно. Кормушка. Золотая. Бездонная.'],
+  ['Большой свин','Я дошёл сюда тридцать лет назад. Лёг отдохнуть на минутку... и с тех пор не вставал.'],
+  ['Большой свин','Бур думает, что тут клад. Не говори ему. Придёт, всё сожрёт.'],
+  ['Большой свин','Подвинуться? Места хватит на двоих.'],
+];
+let finPage=0;
+function finButtons(list){
+  const box=$('finBtns');box.innerHTML='';
+  list.forEach(([label,fn,cls])=>{const b=document.createElement('button');b.className='btn'+(cls?' '+cls:'');b.textContent=label;b.onclick=fn;box.appendChild(b)});
+}
+function showLine(){
+  const [name,text]=FIN_LINES[finPage];$('finName').textContent=name;$('finText').textContent=text;
+  if(finPage<FIN_LINES.length-1)finButtons([['Дальше',()=>{finPage++;sfx.oink();showLine()}]]);
+  else finButtons([['Лечь в кормушку',showEnding,'buy'],['Нет, я ещё покопаю',()=>closeFinale('Свин решил, что отдыхать рано.')]]);
+}
+function showEnding(){
+  const m=Math.floor(playSec/60);
+  $('finName').textContent='КОНЕЦ. Свин нашёл кормушку!';
+  $('finText').textContent=`Он лёг рядом, закрыл глаза и впервые за долгое время никуда не копал.\n\nВремя в шахте: ${m} мин\nСломано блоков: ${stats.mined}\nВзрывов: ${stats.booms}\nСундуков: ${chestsOpened}\nСгорел или взорвался: ${deaths} раз`;
+  sfx.buy();
+  finButtons([[`Переродиться: новая шахта, копать на ${25*(rebirths+1)}% быстрее`,rebirth,'buy'],['Остаться в этой шахте',()=>closeFinale('Храп подождёт. Шахта твоя.')]]);
+}
+function startFinale(){
+  finaleSeen=true;finalOpen=true;finPage=0;held.length=0;
+  if(!bigPig)bigPig=makeBigPig();
+  $('finImg').src=bigPig.toDataURL();$('final').classList.add('on');showLine();sfx.oink();save();
+}
+function closeFinale(msg){finalOpen=false;$('final').classList.remove('on');if(msg)toast(msg);save()}
+function rebirth(){
+  if(!confirm('Начать новую шахту? Кирки и руда сбросятся, останется бонус к скорости.'))return;
+  rebirths++;closeFinale();genWorld();updateHud();save();toast(`Перерождение ${rebirths}: копаешь на ${25*rebirths}% быстрее!`);
 }
 function drawNpc(now){
   const sz=TS*1.25, x=NPC_X*TS-TS*.12, y=4*TS-sz+Math.sin(now/400)*TS*.01;
