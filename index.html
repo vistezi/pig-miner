@@ -75,10 +75,13 @@
   .tabs button.on{background:#e8a33d;color:#2a1a08;border-color:#a96d17}
   #boom{position:fixed;right:14px;bottom:14px;padding:14px 18px;font-size:15px;z-index:5}
 
-  @media (max-width:700px){
-    #hud{padding:58px 8px 0 8px;gap:5px}
-    #btns{right:8px;top:8px;gap:6px}
-    #btns .btn{padding:9px 11px;font-size:13px}
+  @media (max-width:749px){
+    /* всё верхнее по центру: ряд кнопок, под ним глубина, кирка, HP и руда */
+    #hud{padding:60px 8px 0 8px;gap:6px;justify-content:center;align-items:center}
+    #btns{left:0;right:0;top:8px;gap:8px;justify-content:center;align-items:stretch;pointer-events:none}
+    #btns .btn{pointer-events:auto;height:40px;padding:0 14px;font-size:13px;white-space:nowrap}
+    #hpPill{order:1}
+    #inv{order:2;justify-content:center}
     .pill{font-size:12px;padding:4px 8px}
     .hpbar{width:56px}
     #inv{width:100%;gap:4px}
